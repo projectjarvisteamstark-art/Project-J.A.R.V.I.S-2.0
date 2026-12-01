@@ -192,13 +192,14 @@ export async function GET() {
       const st = await probeDesktopAgent();
       services.desktop_companion = {
         status: "online",
-        detail: `full authority · ${st.cpu.cores} cores · ${st.memory.used}/${st.memory.total} RAM · ${st.host.platform}`,
-    };
-  } catch (error) {
-    services.desktop_companion = {
-      status: "offline",
-      detail: error instanceof Error ? error.message : "desktop agent probe failed",
-    };
+        detail: `host telemetry · ${st.cpu.cores} cores · ${st.memory.used}/${st.memory.total} RAM · ${st.host.platform}`,
+      };
+    } catch (error) {
+      services.desktop_companion = {
+        status: "offline",
+        detail: error instanceof Error ? error.message : "desktop agent probe failed",
+      };
+    }
   }
 
   // Continuous system monitor mini-service
