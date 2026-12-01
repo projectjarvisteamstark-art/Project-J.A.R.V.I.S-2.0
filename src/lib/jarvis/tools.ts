@@ -300,7 +300,7 @@ export const TOOLS: ToolDefinition[] = [
     parameters: {
       path: { type: "string", description: "Directory path relative to the project root (default '.')" },
     },
-    run: async (args) => desktopListFiles(asString(args.path) ?? "."),
+    run: async (args) => { assertDesktopAgentAvailable(); return desktopListFiles(asString(args.path) ?? "."); },
   },
   {
     name: "desktop_read_file",
