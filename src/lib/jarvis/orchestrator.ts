@@ -80,7 +80,7 @@ export function parseToolCall(reply: string): { tool: string; arguments: Record<
 }
 
 function tryParseJsonObject(text: string): Record<string, unknown> | null {
-  if (!text.startsWith("{"")) return null;
+  if (!text.startsWith("{")) return null;
   try {
     const parsed = JSON.parse(text);
     return typeof parsed === "object" && parsed !== null && !Array.isArray(parsed) ? parsed : null;
@@ -129,7 +129,7 @@ async function consumeStream(
   let full = "";
 
   // "mode" decides whether chunks are forwarded live. A reply that begins
-  // with "{" or a code fence may be a tool-call JSON, which must never be
+  // with "{\" or a code fence may be a tool-call JSON, which must never be
   // streamed to the user as prose — so we buffer those entirely.
   let decided = false;
   let proseMode = false;
