@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { deepgramListen, deepgramSpeak, isDeepgramConfigured } from "@/lib/jarvis/deepgram";
+import { isFishAudioConfigured } from "@/lib/jarvis/fish-audio";
 import { probeDesktopAgent } from "@/lib/jarvis/desktop-agent";
 import { fetchLatest } from "@/lib/jarvis/monitor";
 import { probeWebSearch } from "@/lib/jarvis/web-search";
@@ -176,9 +177,9 @@ export async function GET() {
   const activeVoiceProvider =
     services.deepgram_tts?.status === "online"
       ? "Deepgram Aura"
-      : services.ai.status === "online"
-        ? "Z.ai voice"
-        : "browser-native Web Speech engine";
+      : isFishAudioConfigured()
+        ? "Fish Audio"
+        : "browser-native Web Speech engine (Jellyfish provider pending configuration)";
   services.speech_synthesis = { status: "online", detail: `active: ${activeVoiceProvider}` };
   services.speech_recognition = { status: "online", detail: "active: browser Web Speech engine (in-page, always available) + server pipeline" };
 
@@ -206,8 +207,10 @@ export async function GET() {
     }
   }
 
-  // Continuous system monitor mini-service
-  try {
+  // The local monitor process is not part of Vercel serverless deployment.
+  if (process.env.VERCEL === "1") {
+    services.system_monitor = { status: "unconfigured", detail: "Run the monitor through the separate JARVIS Desktop Companion" };
+  } else try {
     const latest = await fetchLatest();
     services.system_monitor = latest?.ok
       ? {
