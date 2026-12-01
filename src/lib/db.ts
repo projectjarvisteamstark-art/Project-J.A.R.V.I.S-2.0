@@ -1,13 +1,14 @@
-import { PrismaClient } from '@prisma/client'
+import { PrismaClient } from "@prisma/client";
 
 const globalForPrisma = globalThis as unknown as {
-  prisma: PrismaClient | undefined
-}
+  prisma?: PrismaClient;
+};
 
 export const db =
   globalForPrisma.prisma ??
   new PrismaClient({
-    log: ['query'],
-  })
+    log: process.env.NODE_ENV === "development" ? ["warn", "error"] : ["error"],
+  });
 
-if (process.env.NODE_ENV !== 'production') globalForPrisma.prisma = db
+// Reuse one Prisma client across hot reloads and warm serverless invocations.
+if (process.env.NODE_ENV !== "production") globalForPrisma.prisma = db;
