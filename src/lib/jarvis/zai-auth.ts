@@ -58,7 +58,7 @@ export async function withZaiAuthRetry<T>(
   let lastError: unknown;
   for (let attempt = 0; attempt <= delays.length; attempt++) {
     const zai = await ZAI.create();
-    failedToken = (zai as unknown as { config?: { token?: string } }).config?.token ?? null;
+    const failedToken = (zai as unknown as { config?: { token?: string } }).config?.token ?? null;
     try {
       return await fn(zai);
     } catch (error) {

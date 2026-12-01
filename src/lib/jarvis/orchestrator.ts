@@ -129,7 +129,7 @@ async function consumeStream(
   let full = "";
 
   // "mode" decides whether chunks are forwarded live. A reply that begins
-  // with "{\" or a code fence may be a tool-call JSON, which must never be
+  // with "{" or a code fence may be a tool-call JSON, which must never be
   // streamed to the user as prose — so we buffer those entirely.
   let decided = false;
   let proseMode = false;
