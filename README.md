@@ -1,89 +1,71 @@
-# J.A.R.V.I.S 2.0 — Just A Rather Very Intelligent System
+# J.A.R.V.I.S — Project J.A.R.V.I.S 2.0
 
-> A voice-first personal AI operating system in the spirit of Tony Stark's JARVIS: a holographic HUD, a reasoning brain with a real, audited tool ecosystem, expressive speech I/O, gesture control, continuous host monitoring — and a switchable Stark-industrial interface.
+> **J.A.R.V.I.S** — Just A Rather Very Intelligent System. A Stark-inspired AI assistant web app with a holographic chat interface, voice (ASR + TTS), gesture control, WhatsApp Cloud API integration, system monitoring, and a full suite of Jarvis tools (memory, tasks, notes, conversations, integrations).
 
-**Stack:** Next.js 16 (App Router) · TypeScript · Tailwind CSS 4 · shadcn/ui · Prisma (SQLite) · Zustand · Three.js / React Three Fiber · MediaPipe Hands · Z.ai GLM
-
----
+Built with **Next.js 16 (App Router) + TypeScript + Tailwind CSS 4 + shadcn/ui + Prisma (SQLite)**, powered by the **z-ai-web-dev-sdk** (LLM, VLM, image generation, web search, TTS, ASR).
 
 ## Features
 
-- **Holographic HUD dashboard** — an interactive 3D hologram orb (chaotic debris shell, wireframe core, elliptical orbits, bloom) rendered with React Three Fiber, with an animated 2D reactor fallback and live state-driven visuals.
-- **AI brain with real tools** — streaming GLM orchestration (SSE) with a full tool ecosystem: tasks, notes, memory, live web search + page reading, host telemetry, sandboxed desktop agent, calculator, and more. Every invocation is permission-checked and written to an audit log.
-- **Expressive voice I/O** — push-to-talk / hands-free speech recognition (browser Web Speech with a Deepgram Nova-3 / Z.ai ASR fallback) and speech synthesis (Fish Audio S2.1 Pro with the cloned JARVIS reference voice, Deepgram Aura fallback, browser speechSynthesis last resort), streamed sentence-by-sentence with barge-in interruption and Fish Audio acting markers (`[stage directions]`, whispers, phoneme hints).
-- **Hands-free gesture control** — MediaPipe hand tracking entirely in-browser: static poses (hold to fire), trajectory motion gestures (swipes, pushes, traced circles) and two-hand gestures (pinch-and-spread zoom, palms-to-capture). Gestures drive the app (views, voice, sessions) and the hologram directly (rotate, zoom, spin) — no frames ever leave the browser.
-- **Persistent data layer** — conversations with full tool traces, user-controlled long-term memory, tasks & reminders, notes, and app settings via Prisma/SQLite.
-- **Continuous system monitoring** — a Bun mini-service samples the host every 10 s (CPU, memory, disk, load, processes) with a 6-hour history, anomaly detection, persisted alerts and a "missed items" digest JARVIS can brief you on.
-- **Service integrations** — WhatsApp (Cloud API), Gmail, Google Drive, Google Calendar, GitHub, ChatGPT, Gemini, MS Word (.docx generation) and VS Code deep links. Credentials live server-side only; connecting runs a live verification.
-- **4 switchable Stark themes** — Classic HUD, Stark Workshop, Avengers Tower and Ultron Protocol (see below).
-- **Fully responsive** — mobile-first layout: compact icon navigation on phones, safe-area aware footer, touch-friendly controls, reduced animation load on small screens.
+- **Holographic chat interface** — 3D Jarvis orb, hologram visuals, hand-gesture control (MediaPipe), and clean message panels (no raw tool-call noise).
+- **Voice** — speech-to-text (ASR) and text-to-speech (TTS) endpoints, Deepgram + Fish Audio integrations, plus client-side Web Speech fallback.
+- **Tool orchestration** — Jarvis orchestrator with tools for web search, health signals, monitoring, memory, tasks, notes.
+- **WhatsApp Cloud API integration** — connect a Meta WhatsApp Business number from the Integrations view and send messages through the chat.
+- **System monitor** — realtime system metrics via a dedicated `system-monitor` mini-service (Bun + WebSocket through the Caddy gateway).
+- **Dashboard views** — Conversations, Dashboard, Tasks, Notes, Memory, Integrations, System, Settings.
+- **Database** — Prisma ORM with SQLite (`prisma/schema.prisma`, db file in `db/`).
 
-## Themes
-
-The interface is a CSS-variable HUD system. Switching themes flips `html[data-jarvis-theme]` — every component re-skins instantly.
-
-| Theme | Look |
-|---|---|
-| **Classic HUD** | Arc-reactor cyan — the original JARVIS holographic interface |
-| **Stark Workshop** | Tony's Malibu garage — hot-rod gold, welder orange, warm blackout |
-| **Avengers Tower** | Polished steel and silver-blue glass, 90 floors above Manhattan |
-| **Ultron Protocol** | Crimson machine-vision palette |
-
-Cycle themes from the palette button in the top bar or pick one in Settings → Appearance. The choice persists on the device and is applied before first paint (no flash).
-
-## Architecture
+## Project structure
 
 ```
 src/
-  app/
-    page.tsx                  # Single-route JARVIS application (client views)
-    api/
-      chat/                   # Orchestrator entry: message -> LLM + tools -> reply (SSE)
-      asr/  tts/              # Speech I/O, provider-fallback chains (server-side only)
-      health/                 # Real service diagnostics (passive signals + cached probes)
-      conversations/ memory/ tasks/ notes/ settings/ integrations/ monitor/
-  components/jarvis/
-    jarvis-orb.tsx            # The 3D hologram planet (imperative Three.js scene)
-    jarvis-hologram.tsx       # Canvas, bloom, HUD bars, drag/pointer control
-    hands-control.tsx         # MediaPipe gesture loop + camera HUD
-    conversation-panel.tsx    # Message stream + mic/input controls
-    sidebar.tsx, views/       # Navigation and application views
-  hooks/jarvis/
-    use-jarvis.ts             # Central client state machine (zustand)
-    use-theme.ts              # Theme store (data-attribute + localStorage)
-  lib/jarvis/
-    orchestrator.ts           # AI brain: context, memory injection, streaming tool loop
-    tools.ts                  # Tool registry: schemas, permission tiers, audit log
-    system-prompt.ts          # JARVIS persona + tool protocol
-    integrations.ts           # WhatsApp / Google / GitHub / OpenAI / Gemini / Word / VS Code
-    monitor.ts, desktop-agent.ts, deepgram.ts, fish-audio.ts, web-search.ts
-mini-services/system-monitor  # Bun telemetry service (port 3010)
-prisma/schema.prisma          # Conversations, messages, memories, tasks, notes, settings, audit log, integrations, system alerts
+  app/                  # Next.js App Router pages + API routes
+    api/                # chat, asr, tts, conversations, memory, tasks,
+                        # notes, integrations, settings, monitor, health
+  components/
+    jarvis/             # Jarvis UI (orb, hologram, panels, views)
+    ui/                 # shadcn/ui component library
+  hooks/                # React hooks (jarvis state, theme, mobile)
+  lib/
+    jarvis/             # orchestrator, tools, prompts, integrations,
+                        # monitor bridge, Deepgram / Fish Audio, web search
+    client/             # audio, gestures, holo-control, speech markers
+    db.ts               # Prisma client
+mini-services/
+  system-monitor/       # Bun mini-service for system metrics (WebSocket)
+prisma/schema.prisma    # Database schema
+tests/                  # Runtime/build smoke-test scripts
+public/                 # Static assets (logo, MediaPipe wasm/models)
 ```
 
-## Setup
+## Getting started
 
 ```bash
 bun install
-bun run db:push        # apply the Prisma schema
-bun run dev            # dev server on port 3000
+bun run db:push     # create the SQLite database from the Prisma schema
+bun run dev         # start Next.js on port 3000
+bun run dev         # (in mini-services/system-monitor) start the monitor service
 ```
 
-Optional environment variables:
+> Note: `bun.lock` and binary assets (MediaPipe `.wasm` / `.task` model files) are not committed to keep the repo lean; they are installed/downloaded automatically via `bun install` and the MediaPipe package.
 
-| Variable | Purpose |
-|---|---|
-| `DATABASE_URL` | SQLite file URL |
-| `JARVIS_ALLOW_HIGH_TOOLS` | Opt-in flag enabling high-permission tools |
-| `DEEPGRAM_API_KEY` | Aura TTS / Nova-3 STT (server-side only) |
-| `FISH_AUDIO_API_KEY` | Fish Audio S2.1 Pro TTS (server-side only) |
+## Configuration
 
-Note: large binary assets (`public/mediapipe/wasm/*`, `public/models/hand_landmarker.task`) are vendored locally in the deployment and are not included in this repository — install `@mediapipe/tasks-vision` and copy the vision WASM fileset and `hand_landmarker.task` model into `public/` to enable gesture control.
+Secrets live in `.env` (not committed):
+- `ZAI_*` — z-ai-web-dev-sdk credentials (used by all AI endpoints)
+- WhatsApp Cloud API credentials are configured at runtime from the Integrations view (access token + phone number ID), stored in the settings table.
 
-## Security
+## Tech stack
 
-- All AI/voice/SDK calls happen server-side; no credentials ever reach the browser.
-- Tool permission tiers with server-side enforcement; LLM output alone can never authorize high-permission actions.
-- The desktop agent is sandboxed to the project root (path-resolved, symlink-safe), runs commands via `execFile` with no shell, and blocks shell operators by construction.
-- Settings keys are allowlisted; chat input is length-limited; arithmetic evaluation is character-allowlisted.
-- Memory is stored only when the user explicitly asks; the user can inspect and delete everything.
+| Layer      | Tech |
+|------------|------|
+| Framework  | Next.js 16, React 19, TypeScript 5 |
+| Styling    | Tailwind CSS 4, shadcn/ui, Framer Motion |
+| 3D / Vision| Three.js, React Three Fiber, MediaPipe Tasks Vision |
+| Data       | Prisma ORM + SQLite, TanStack Query, Zustand |
+| AI         | z-ai-web-dev-sdk (LLM / VLM / TTS / ASR / image / web search) |
+| Realtime   | socket.io via Caddy gateway (`XTransformPort`) |
+| Runtime    | Bun |
+
+---
+
+*Excelsior.*
