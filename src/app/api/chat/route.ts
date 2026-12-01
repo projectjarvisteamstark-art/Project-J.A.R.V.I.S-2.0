@@ -16,6 +16,8 @@ import { reportSignal } from "@/lib/jarvis/health-signal";
  *   done   — { conversationId, reply }       (persisted final state)
  *   error  — { error }
  */
+export const maxDuration = 60;
+
 export async function POST(req: NextRequest) {
   let message = "";
   let requestConversationId: string | undefined;
