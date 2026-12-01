@@ -133,7 +133,7 @@ export function JarvisHologram() {
             style={{ background: "transparent" }}
             onCreated={({ gl }) => registerHoloCanvas(gl.domElement)}
           >
-            <JarvisOrb color={color} dragRef={dragRef} pulsing={active} />
+            <JarvisOrb color={color} theme={theme} dragRef={dragRef} pulsing={active} />
             {/* Heavy amber glow bleed — the reference's defining look. */}
             <EffectComposer multisampling={0}>
               <Bloom intensity={0.75} luminanceThreshold={0.35} luminanceSmoothing={0.6} mipmapBlur radius={0.5} />
