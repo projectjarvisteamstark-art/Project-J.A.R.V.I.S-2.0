@@ -91,13 +91,29 @@ Privacy rules the prompt enforces: memories are stored only when explicitly requ
 - Arithmetic evaluation is character-allowlisted (digits and operators only).
 - Barge-in/stop controls give the user immediate control of audio.
 
-## Environment configuration
+## Cloud deployment (Vercel)
+
+The application is prepared for Vercel's native Next.js runtime. Production configuration uses hosted PostgreSQL through Prisma; do not use a local SQLite file in Vercel.
+
+Required Vercel environment variables:
 
 | Variable | Purpose |
 |---|---|
-| `DATABASE_URL` | SQLite file (already configured in this workspace) |
-| `JARVIS_ALLOW_HIGH_TOOLS` | Opt-in flag enabling high-permission tools (e.g. memory deletion) |
-| `DEEPGRAM_API_KEY` | Deepgram Aura TTS / Nova-3 STT. **Configured in this deployment** (server-side only) |
+| `DATABASE_URL` | PostgreSQL pooled connection string |
+| `DIRECT_URL` | PostgreSQL direct connection string for Prisma migrations |
+| `GROQ_API_KEY` | Groq chat intelligence and Whisper speech recognition |
+| `GROQ_MODEL` | Optional chat model (defaults to `llama-3.3-70b-versatile`) |
+| `GROQ_STT_MODEL` | Optional transcription model (defaults to `whisper-large-v3-turbo`) |
+| `TAVILY_API_KEY` | Optional web search and page extraction |
+| `JARVIS_ALLOW_HIGH_TOOLS` | Optional high-permission tool opt-in; defaults to disabled |
+
+Copy `.env.example` as a reference. Never commit real API keys.
+
+Before first deployment, create a PostgreSQL database, set both database URLs in Vercel, then run `npx prisma db push` once against that database. This changes the schema provider from SQLite to PostgreSQL; it does not automatically copy records from an existing SQLite database. Export and migrate any conversations, memories, tasks, notes, settings, and integration credentials you need to keep.
+
+Groq is used for chat and speech-to-text. The selected speech synthesis provider is still awaiting the Jellyfish API endpoint and authentication details; configure it once those details are confirmed. The existing Fish Audio and Deepgram adapters remain in the codebase until the Jellyfish adapter is wired in.
+
+Vercel serverless functions cannot access the user's Windows laptop or keep the local system-monitor process running. Desktop commands and local file access are therefore guarded in cloud mode; those features require a separately authenticated JARVIS Desktop Companion running on the user's computer.
 
 ## Setup
 

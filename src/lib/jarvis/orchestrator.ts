@@ -5,7 +5,6 @@ import type { ChatMessage, OrchestratorResult, ToolInvocation } from "./types";
 import { DEFAULT_SETTINGS } from "./types";
 import { isDeepgramConfigured } from "./deepgram";
 import { DEFAULT_FISH_VOICE, isFishAudioConfigured } from "./fish-audio";
-import { AUTH_DELAYS_CHAT, isTransientAuthError, withZaiAuthRetry } from "./zai-auth";
 import { isRateLimitError } from "./health-signal";
 
 /** The JARVIS reference voice on Fish Audio — the primary voice engine. */
@@ -180,57 +179,43 @@ async function completeStreaming(
   messages: LLMMessage[],
   onDelta?: (chunk: string) => void
 ): Promise<string> {
-  let emitted = false;
-  const forward: ((chunk: string) => void) | undefined = onDelta
-    ? (chunk) => {
-        emitted = true;
-        onDelta(chunk);
-      }
-    : undefined;
+  const apiKey = process.env.GROQ_API_KEY;
+  if (!apiKey) throw new Error("Groq is not configured. Add GROQ_API_KEY in Vercel Environment Variables.");
 
+  let emitted = false;
+  const forward = onDelta ? (chunk: string) => { emitted = true; onDelta(chunk); } : undefined;
   let lastError: unknown;
-  const attempts = 4;
-  for (let attempt = 0; attempt <= attempts; attempt++) {
+
+  for (let attempt = 0; attempt < 3; attempt++) {
     try {
-      // Fresh client per attempt via withZaiAuthRetry: rides out the
-      // platform's auth-token rotation window (401 "missing X-Token
-      // header") instead of retrying a dead token. The chat SSE stream
-      // heartbeats every 10s, so a long wait stays invisible to the user.
-      const completion = await withZaiAuthRetry(
-        (zai) =>
-          zai.chat.completions.create({
-            messages,
-            stream: true,
-            thinking: { type: "disabled" },
-            max_tokens: MAX_TOKENS,
-          }),
-        AUTH_DELAYS_CHAT
-      );
-      if (completion && typeof (completion as ReadableStream<Uint8Array>).getReader === "function") {
-        return await consumeStream(completion as unknown as ReadableStream<Uint8Array>, forward);
+      const response = await fetch("https://api.groq.com/openai/v1/chat/completions", {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${apiKey}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          model: process.env.GROQ_MODEL || "llama-3.3-70b-versatile",
+          messages,
+          stream: true,
+          max_tokens: MAX_TOKENS,
+        }),
+        cache: "no-store",
+      });
+
+      if (!response.ok) {
+        const detail = await response.text().catch(() => "");
+        throw new Error(`Groq API error (${response.status}): ${detail.slice(0, 500)}`);
       }
-      // Non-streamed JSON response
-      const text = completion?.choices?.[0]?.message?.content ?? "";
-      if (text && forward) forward(text);
-      return text;
+      if (!response.body) throw new Error("Groq returned an empty response stream");
+      return await consumeStream(response.body, forward);
     } catch (error) {
-      if (emitted) throw error; // mid-prose failure: retrying would duplicate output
-      // Auth failures were already retried through the full ladder —
-      // rethrow instead of burning this loop's attempts on a dead token.
-      if (isTransientAuthError(error)) throw error;
+      if (emitted) throw error;
       lastError = error;
-      if (attempt < attempts) {
-        // Backoff ladder. A 429 (usage quota exhausted) says "try again
-        // later" and the window lasts minutes — waiting longer between
-        // attempts both avoids re-triggering the limit and gives the
-        // quota a chance to recover mid-turn. Other upstream errors use
-        // the faster generic ladder. The SSE stream heartbeats every 10s,
-        // so the client keeps seeing progress rather than timing out.
+      if (attempt < 2) {
         const rateLimited = isRateLimitError(error);
-        const backoff = rateLimited
-          ? [8000, 20000, 40000][attempt] ?? 40000
-          : [2000, 6000, 15000, 30000][attempt] ?? 30000;
-        await new Promise((r) => setTimeout(r, backoff));
+        const delay = rateLimited ? [1500, 4000][attempt] : [700, 1800][attempt];
+        await new Promise((resolve) => setTimeout(resolve, delay));
       }
     }
   }
@@ -288,7 +273,7 @@ export async function orchestrateStream(
       : "No long-term memories stored yet.";
 
   const webSearchNote =
-    "The web-search integration (web_search + read_page tools) is configured and live on this server. Use web_search for any current-events, price, news or otherwise live question.";
+    "Web search is available only when its provider is configured. If unavailable, be transparent and do not invent live information.";
 
   const llmMessages: LLMMessage[] = [
     {

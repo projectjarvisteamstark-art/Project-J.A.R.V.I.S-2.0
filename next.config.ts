@@ -1,12 +1,8 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
-  output: "standalone",
-  /* config options here */
-  typescript: {
-    ignoreBuildErrors: true,
-  },
-  reactStrictMode: false,
+  // Vercel manages the Next.js server output; do not copy standalone files.
+  reactStrictMode: true,
 };
 
 export default nextConfig;

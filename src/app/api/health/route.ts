@@ -1,9 +1,9 @@
 import { NextResponse } from "next/server";
 import { deepgramListen, deepgramSpeak, isDeepgramConfigured } from "@/lib/jarvis/deepgram";
-import { probeWebSearch } from "@/lib/jarvis/web-search";
+import { isFishAudioConfigured } from "@/lib/jarvis/fish-audio";
 import { probeDesktopAgent } from "@/lib/jarvis/desktop-agent";
 import { fetchLatest } from "@/lib/jarvis/monitor";
-import { AUTH_DELAYS_QUICK, withZaiAuthRetry } from "@/lib/jarvis/zai-auth";
+import { probeWebSearch } from "@/lib/jarvis/web-search";
 import { isRateLimitError, latestSignal } from "@/lib/jarvis/health-signal";
 
 /**
@@ -61,25 +61,29 @@ function runProbe(kind: "ai" | "web"): Promise<ServiceState> {
     let state: ServiceState;
     try {
       if (kind === "ai") {
-        const completion = await withZaiAuthRetry(
-          (zai) =>
-            zai.chat.completions.create({
-              messages: [
-                { role: "system", content: "You are a health probe." },
-                { role: "user", content: "Reply with the single word: ready." },
-              ],
-              thinking: { type: "disabled" },
+        const key = process.env.GROQ_API_KEY;
+        if (!key) {
+          state = { status: "unconfigured", detail: "Add GROQ_API_KEY in Vercel Environment Variables" };
+        } else {
+          const response = await fetch("https://api.groq.com/openai/v1/chat/completions", {
+            method: "POST",
+            headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
+            body: JSON.stringify({
+              model: process.env.GROQ_MODEL || "llama-3.3-70b-versatile",
+              messages: [{ role: "user", content: "Reply with the single word ready." }],
               max_tokens: 8,
             }),
-          AUTH_DELAYS_QUICK
-        );
-        const reply = completion.choices[0]?.message?.content ?? "";
-        state = reply.trim().length > 0 ? { status: "online" } : { status: "offline", detail: "empty reply from model" };
+            cache: "no-store",
+          });
+          state = response.ok
+            ? { status: "online", detail: "Groq API reachable" }
+            : { status: "offline", detail: `Groq API returned HTTP ${response.status}` };
+        }
       } else {
         const hits = await probeWebSearch();
         state = hits.length > 0
-          ? { status: "online", detail: `live round trip verified (${hits.length} result)` }
-          : { status: "offline", detail: "search returned no results" };
+          ? { status: "online", detail: "Tavily search reachable" }
+          : { status: "offline", detail: "Tavily returned no search results" };
       }
       probeCaches[kind] = { at: Date.now(), state, rateLimited: false };
       return state;
@@ -173,31 +177,40 @@ export async function GET() {
   const activeVoiceProvider =
     services.deepgram_tts?.status === "online"
       ? "Deepgram Aura"
-      : services.ai.status === "online"
-        ? "Z.ai voice"
-        : "browser-native Web Speech engine";
+      : isFishAudioConfigured()
+        ? "Fish Audio"
+        : "browser-native Web Speech engine (Jellyfish provider pending configuration)";
   services.speech_synthesis = { status: "online", detail: `active: ${activeVoiceProvider}` };
   services.speech_recognition = { status: "online", detail: "active: browser Web Speech engine (in-page, always available) + server pipeline" };
 
   // Web search — resolved without quota burn where possible.
   services.web_search = await resolvePlatformService("web");
 
-  // Desktop agent — full-authority sandboxed agent on this host
-  try {
-    const st = await probeDesktopAgent();
+  // Vercel functions cannot see or control the user's personal computer.
+  if (process.env.VERCEL === "1") {
     services.desktop_companion = {
-      status: "online",
-      detail: `full authority · ${st.cpu.cores} cores · ${st.memory.used}/${st.memory.total} RAM · ${st.host.platform}`,
+      status: "unconfigured",
+      detail: "Connect a separately authenticated JARVIS Desktop Companion to access your Windows laptop",
     };
-  } catch (error) {
-    services.desktop_companion = {
-      status: "offline",
-      detail: error instanceof Error ? error.message : "desktop agent probe failed",
-    };
+  } else {
+    try {
+      const st = await probeDesktopAgent();
+      services.desktop_companion = {
+        status: "online",
+        detail: `host telemetry · ${st.cpu.cores} cores · ${st.memory.used}/${st.memory.total} RAM · ${st.host.platform}`,
+      };
+    } catch (error) {
+      services.desktop_companion = {
+        status: "offline",
+        detail: error instanceof Error ? error.message : "desktop agent probe failed",
+      };
+    }
   }
 
-  // Continuous system monitor mini-service
-  try {
+  // The local monitor process is not part of Vercel serverless deployment.
+  if (process.env.VERCEL === "1") {
+    services.system_monitor = { status: "unconfigured", detail: "Run the monitor through the separate JARVIS Desktop Companion" };
+  } else try {
     const latest = await fetchLatest();
     services.system_monitor = latest?.ok
       ? {

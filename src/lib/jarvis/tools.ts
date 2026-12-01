@@ -49,6 +49,12 @@ export function calculateExpression(expr: string): number {
   return value;
 }
 
+function assertDesktopAgentAvailable(): void {
+  if (process.env.VERCEL === "1") {
+    throw new Error("Desktop control is not available inside Vercel serverless functions. Connect an authenticated JARVIS Desktop Companion running on your own computer.");
+  }
+}
+
 function asString(v: unknown): string | undefined {
   return typeof v === "string" && v.trim().length > 0 ? v.trim() : undefined;
 }
@@ -284,7 +290,7 @@ export const TOOLS: ToolDefinition[] = [
       "Read real hardware and OS telemetry of the host machine JARVIS runs on: CPU model and load, memory usage, disk usage, uptime, OS/kernel. Use when the user asks about system health or resources.",
     permission: "low",
     parameters: {},
-    run: async () => desktopStatus(),
+    run: async () => { assertDesktopAgentAvailable(); return desktopStatus(); },
   },
   {
     name: "desktop_list_files",
@@ -294,7 +300,7 @@ export const TOOLS: ToolDefinition[] = [
     parameters: {
       path: { type: "string", description: "Directory path relative to the project root (default '.')" },
     },
-    run: async (args) => desktopListFiles(asString(args.path) ?? "."),
+    run: async (args) => { assertDesktopAgentAvailable(); return desktopListFiles(asString(args.path) ?? "."); },
   },
   {
     name: "desktop_read_file",
@@ -305,6 +311,7 @@ export const TOOLS: ToolDefinition[] = [
       path: { type: "string", description: "File path relative to the project root", required: true },
     },
     run: async (args) => {
+      assertDesktopAgentAvailable();
       const p = asString(args.path);
       if (!p) throw new Error("Missing file path");
       return desktopReadFile(p);
@@ -319,6 +326,7 @@ export const TOOLS: ToolDefinition[] = [
       command: { type: "string", description: "The command, e.g. 'df -h' or 'ps aux' (allowlisted binaries only)", required: true },
     },
     run: async (args) => {
+      assertDesktopAgentAvailable();
       const command = asString(args.command);
       if (!command) throw new Error("Missing command");
       return desktopCommand(command);
@@ -333,6 +341,7 @@ export const TOOLS: ToolDefinition[] = [
       command: { type: "string", description: "The command with plain arguments, e.g. 'df -h' or 'ps aux --sort -pcpu'", required: true },
     },
     run: async (args) => {
+      assertDesktopAgentAvailable();
       const command = asString(args.command);
       if (!command) throw new Error("Missing command");
       return desktopExec(command);
@@ -347,6 +356,7 @@ export const TOOLS: ToolDefinition[] = [
       window_minutes: { type: "number", description: "Statistics window in minutes (5-360, default 60)" },
     },
     run: async (args) => {
+      assertDesktopAgentAvailable();
       const minutes = typeof args.window_minutes === "number" ? Math.min(360, Math.max(5, Math.round(args.window_minutes))) : 60;
       const snap = await getMonitorSnapshot(minutes);
       if (!snap.monitorOnline) {
