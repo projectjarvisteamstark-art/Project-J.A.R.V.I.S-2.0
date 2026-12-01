@@ -446,7 +446,7 @@ export async function geminiConsult(instruction: string): Promise<unknown> {
     }
   );
   const data = (await res.json().catch(() => ({}))) as {
-    candidates?: Array<{ content?: { parts?: Array<{ text?: string }> }> };
+    candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
     error?: { message?: string };
   };
   if (!res.ok) throw new Error(`Gemini error ${res.status}: ${data.error?.message ?? "unknown"}`);
