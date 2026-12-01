@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { deepgramListen, deepgramSpeak, isDeepgramConfigured } from "@/lib/jarvis/deepgram";
 import { probeDesktopAgent } from "@/lib/jarvis/desktop-agent";
 import { fetchLatest } from "@/lib/jarvis/monitor";
+import { probeWebSearch } from "@/lib/jarvis/web-search";
 import { isRateLimitError, latestSignal } from "@/lib/jarvis/health-signal";
 
 /**
@@ -78,7 +79,10 @@ function runProbe(kind: "ai" | "web"): Promise<ServiceState> {
             : { status: "offline", detail: `Groq API returned HTTP ${response.status}` };
         }
       } else {
-        state = { status: "unconfigured", detail: "Web search provider must be configured separately for Vercel" };
+        const hits = await probeWebSearch();
+        state = hits.length > 0
+          ? { status: "online", detail: "Tavily search reachable" }
+          : { status: "offline", detail: "Tavily returned no search results" };
       }
       probeCaches[kind] = { at: Date.now(), state, rateLimited: false };
       return state;
@@ -179,7 +183,7 @@ export async function GET() {
   services.speech_recognition = { status: "online", detail: "active: browser Web Speech engine (in-page, always available) + server pipeline" };
 
   // Web search — resolved without quota burn where possible.
-  services.web_search = { status: "unconfigured", detail: "Configure a web-search provider for cloud deployment" };
+  services.web_search = await resolvePlatformService("web");
 
   // Vercel functions cannot see or control the user's personal computer.
   if (process.env.VERCEL === "1") {
