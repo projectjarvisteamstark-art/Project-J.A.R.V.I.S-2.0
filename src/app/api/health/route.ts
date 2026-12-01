@@ -181,12 +181,18 @@ export async function GET() {
   // Web search — resolved without quota burn where possible.
   services.web_search = { status: "unconfigured", detail: "Configure a web-search provider for cloud deployment" };
 
-  // Desktop agent — full-authority sandboxed agent on this host
-  try {
-    const st = await probeDesktopAgent();
+  // Vercel functions cannot see or control the user's personal computer.
+  if (process.env.VERCEL === "1") {
     services.desktop_companion = {
-      status: "online",
-      detail: `full authority · ${st.cpu.cores} cores · ${st.memory.used}/${st.memory.total} RAM · ${st.host.platform}`,
+      status: "unconfigured",
+      detail: "Connect a separately authenticated JARVIS Desktop Companion to access your Windows laptop",
+    };
+  } else {
+    try {
+      const st = await probeDesktopAgent();
+      services.desktop_companion = {
+        status: "online",
+        detail: `full authority · ${st.cpu.cores} cores · ${st.memory.used}/${st.memory.total} RAM · ${st.host.platform}`,
     };
   } catch (error) {
     services.desktop_companion = {
