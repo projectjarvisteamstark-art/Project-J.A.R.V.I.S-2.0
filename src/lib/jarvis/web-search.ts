@@ -31,7 +31,7 @@ export async function webSearch(query: string, num?: number, recencyDays?: numbe
         max_results: count,
         search_depth: "basic",
         include_answer: false,
-        ...(recencyDays && recencyDays > 0 ? { days: Math.min(365, Math.round(recencyDays)) } : {}),
+        ...(recencyDays && recencyDays > 0 ? { time_range: recencyDays <= 1 ? "day" : recencyDays <= 7 ? "week" : recencyDays <= 30 ? "month" : "year" } : {}),
       }),
       cache: "no-store",
     });
