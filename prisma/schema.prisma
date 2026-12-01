@@ -1,0 +1,110 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+// A conversation session between the user and JARVIS
+model Conversation {
+  id        String    @id @default(cuid())
+  title     String    @default("New session")
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+  messages  Message[]
+}
+
+// Every message in a conversation (user / assistant / tool activity)
+model Message {
+  id             String       @id @default(cuid())
+  conversationId String
+  role           String // "user" | "assistant" | "tool"
+  content        String
+  toolCalls      String? // JSON array of {tool, arguments, result, allowed} entries
+  createdAt      DateTime     @default(now())
+  conversation   Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+
+  @@index([conversationId, createdAt])
+}
+
+// Long-term memory. Only created explicitly (via tool or UI), never automatically.
+model Memory {
+  id        String   @id @default(cuid())
+  category  String   @default("general") // general | preference | project | person | task-context
+  content   String
+  importance Int     @default(3) // 1..5
+  source    String   @default("user") // who approved the memory
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+// Reminders / tasks
+model Task {
+  id          String    @id @default(cuid())
+  title       String
+  detail      String?
+  dueAt       DateTime?
+  completed   Boolean   @default(false)
+  completedAt DateTime?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+}
+
+// Notes created by the user or JARVIS
+model Note {
+  id        String   @id @default(cuid())
+  title     String
+  content   String
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+// Key/value application settings (voice, speed, system prompt, ...)
+model Setting {
+  key   String @id
+  value String
+}
+
+// Audit log for every tool invocation JARVIS performs
+model AuditLog {
+  id        String   @id @default(cuid())
+  tool      String
+  arguments String // JSON
+  allowed   Boolean
+  result    String? // JSON
+  createdAt DateTime @default(now())
+}
+
+// External service integrations (WhatsApp, Gmail, Drive, Calendar, GitHub,
+// ChatGPT, Gemini, Word, VS Code). Credentials are stored server-side only
+// and are never sent to the client.
+model Integration {
+  id          String   @id @default(cuid())
+  service     String   @unique // whatsapp | gmail | gdrive | gcalendar | github | chatgpt | gemini | word | vscode
+  connected   Boolean  @default(false)
+  credentials String   @default("{}") // JSON map of field -> secret value (server-side only)
+  label       String?  // optional display label, e.g. the connected account
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+}
+
+// System alerts raised by the continuous monitor (performance anomalies,
+// resource pressure, service incidents). Persisted so nothing gets missed.
+model SystemAlert {
+  id             String    @id @default(cuid())
+  kind           String // high_cpu_load | memory_pressure | disk_pressure | ...
+  severity       String    @default("warning") // warning | critical | info
+  title          String
+  detail         String
+  source         String    @default("system-monitor")
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+  lastSeenAt     DateTime  @default(now())
+  acknowledgedAt DateTime?
+  acknowledgedBy String?
+
+  @@index([kind, acknowledgedAt])
+  @@index([createdAt])
+}
