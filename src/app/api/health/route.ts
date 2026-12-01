@@ -1,9 +1,7 @@
 import { NextResponse } from "next/server";
 import { deepgramListen, deepgramSpeak, isDeepgramConfigured } from "@/lib/jarvis/deepgram";
-import { probeWebSearch } from "@/lib/jarvis/web-search";
 import { probeDesktopAgent } from "@/lib/jarvis/desktop-agent";
 import { fetchLatest } from "@/lib/jarvis/monitor";
-import { AUTH_DELAYS_QUICK, withZaiAuthRetry } from "@/lib/jarvis/zai-auth";
 import { isRateLimitError, latestSignal } from "@/lib/jarvis/health-signal";
 
 /**
@@ -61,25 +59,26 @@ function runProbe(kind: "ai" | "web"): Promise<ServiceState> {
     let state: ServiceState;
     try {
       if (kind === "ai") {
-        const completion = await withZaiAuthRetry(
-          (zai) =>
-            zai.chat.completions.create({
-              messages: [
-                { role: "system", content: "You are a health probe." },
-                { role: "user", content: "Reply with the single word: ready." },
-              ],
-              thinking: { type: "disabled" },
+        const key = process.env.GROQ_API_KEY;
+        if (!key) {
+          state = { status: "unconfigured", detail: "Add GROQ_API_KEY in Vercel Environment Variables" };
+        } else {
+          const response = await fetch("https://api.groq.com/openai/v1/chat/completions", {
+            method: "POST",
+            headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
+            body: JSON.stringify({
+              model: process.env.GROQ_MODEL || "llama-3.3-70b-versatile",
+              messages: [{ role: "user", content: "Reply with the single word ready." }],
               max_tokens: 8,
             }),
-          AUTH_DELAYS_QUICK
-        );
-        const reply = completion.choices[0]?.message?.content ?? "";
-        state = reply.trim().length > 0 ? { status: "online" } : { status: "offline", detail: "empty reply from model" };
+            cache: "no-store",
+          });
+          state = response.ok
+            ? { status: "online", detail: "Groq API reachable" }
+            : { status: "offline", detail: `Groq API returned HTTP ${response.status}` };
+        }
       } else {
-        const hits = await probeWebSearch();
-        state = hits.length > 0
-          ? { status: "online", detail: `live round trip verified (${hits.length} result)` }
-          : { status: "offline", detail: "search returned no results" };
+        state = { status: "unconfigured", detail: "Web search provider must be configured separately for Vercel" };
       }
       probeCaches[kind] = { at: Date.now(), state, rateLimited: false };
       return state;
@@ -180,7 +179,7 @@ export async function GET() {
   services.speech_recognition = { status: "online", detail: "active: browser Web Speech engine (in-page, always available) + server pipeline" };
 
   // Web search — resolved without quota burn where possible.
-  services.web_search = await resolvePlatformService("web");
+  services.web_search = { status: "unconfigured", detail: "Configure a web-search provider for cloud deployment" };
 
   // Desktop agent — full-authority sandboxed agent on this host
   try {
