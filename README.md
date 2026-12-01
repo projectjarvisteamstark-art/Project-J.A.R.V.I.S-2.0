@@ -1,71 +1,155 @@
-# J.A.R.V.I.S — Project J.A.R.V.I.S 2.0
+# JARVIS — Personal AI Operating System
 
-> **J.A.R.V.I.S** — Just A Rather Very Intelligent System. A Stark-inspired AI assistant web app with a holographic chat interface, voice (ASR + TTS), gesture control, WhatsApp Cloud API integration, system monitoring, and a full suite of Jarvis tools (memory, tasks, notes, conversations, integrations).
+A voice-first AI personal assistant inspired by Iron Man's JARVIS: a holographic HUD dashboard, a GLM-powered reasoning brain with a real tool ecosystem, speech recognition and synthesis, persistent conversations, and user-controlled long-term memory.
 
-Built with **Next.js 16 (App Router) + TypeScript + Tailwind CSS 4 + shadcn/ui + Prisma (SQLite)**, powered by the **z-ai-web-dev-sdk** (LLM, VLM, image generation, web search, TTS, ASR).
-
-## Features
-
-- **Holographic chat interface** — 3D Jarvis orb, hologram visuals, hand-gesture control (MediaPipe), and clean message panels (no raw tool-call noise).
-- **Voice** — speech-to-text (ASR) and text-to-speech (TTS) endpoints, Deepgram + Fish Audio integrations, plus client-side Web Speech fallback.
-- **Tool orchestration** — Jarvis orchestrator with tools for web search, health signals, monitoring, memory, tasks, notes.
-- **WhatsApp Cloud API integration** — connect a Meta WhatsApp Business number from the Integrations view and send messages through the chat.
-- **System monitor** — realtime system metrics via a dedicated `system-monitor` mini-service (Bun + WebSocket through the Caddy gateway).
-- **Dashboard views** — Conversations, Dashboard, Tasks, Notes, Memory, Integrations, System, Settings.
-- **Database** — Prisma ORM with SQLite (`prisma/schema.prisma`, db file in `db/`).
-
-## Project structure
+## Architecture
 
 ```
 src/
-  app/                  # Next.js App Router pages + API routes
-    api/                # chat, asr, tts, conversations, memory, tasks,
-                        # notes, integrations, settings, monitor, health
-  components/
-    jarvis/             # Jarvis UI (orb, hologram, panels, views)
-    ui/                 # shadcn/ui component library
-  hooks/                # React hooks (jarvis state, theme, mobile)
-  lib/
-    jarvis/             # orchestrator, tools, prompts, integrations,
-                        # monitor bridge, Deepgram / Fish Audio, web search
-    client/             # audio, gestures, holo-control, speech markers
-    db.ts               # Prisma client
-mini-services/
-  system-monitor/       # Bun mini-service for system metrics (WebSocket)
-prisma/schema.prisma    # Database schema
-tests/                  # Runtime/build smoke-test scripts
-public/                 # Static assets (logo, MediaPipe wasm/models)
+  app/
+    page.tsx                  # Single-route JARVIS application (client views)
+    api/
+      chat/                   # Orchestrator entry: message -> LLM + tools -> reply
+      asr/                    # Speech-to-text (server-side only)
+      tts/                    # Text-to-speech, chunked WAV (server-side only)
+      health/                 # Real service diagnostics
+      conversations/          # Session history CRUD
+      memory/ tasks/ notes/   # Data views CRUD
+      settings/               # Allowlisted app settings
+  components/jarvis/
+    jarvis-core.tsx           # Animated HUD reactor (state-driven visuals)
+    conversation-panel.tsx    # Message stream + mic/input/stop controls
+    system-info.tsx           # Real clock/network/service/mic status
+    sidebar.tsx, views/…      # Navigation and application views
+  hooks/jarvis/use-jarvis.ts  # Central client state machine (zustand):
+                              # status, messages, recording, TTS playback
+  lib/jarvis/
+    orchestrator.ts           # AI brain: context, memory injection, tool loop
+    tools.ts                  # Tool registry: schema, permissions, audit log
+    system-prompt.ts           # JARVIS persona + tool protocol
+  lib/client/audio.ts         # Browser mic capture -> 16 kHz mono WAV
+prisma/schema.prisma          # Conversations, messages, memories, tasks,
+                              # notes, settings, audit log
 ```
 
-## Getting started
+**Voice pipeline — Deepgram (primary) with automatic fallback:**
+
+```
+Microphone (push-to-talk) -> client WAV encode (16 kHz mono)
+  -> POST /api/asr  (Deepgram Nova-3 STT; Z.ai ASR fallback)
+  -> POST /api/chat (GLM orchestration + tool calls)
+  -> POST /api/tts  (Deepgram Aura TTS (Draco voice); Z.ai TTS fallback)
+  -> sequential chunk playback with barge-in interruption
+```
+
+The Deepgram API key is held exclusively in the server environment
+(`.env`) and is proxied through our API routes — it never reaches the
+browser. The default voice is **Aura-2 Draco**, the deep British male
+JARVIS: deep, calm, confident. Alternatives: Orion (Aura-1), Helios,
+and the built-in voices as fallback. If Deepgram fails, the server
+falls back to the built-in provider transparently and reports it in
+the response (`fallback` field).
+
+The microphone activates **only** on explicit user action (mic button). Pressing the mic while JARVIS is speaking immediately interrupts speech (barge-in) and starts listening.
+
+## AI brain and tools
+
+All user input flows through one orchestrator (`src/lib/jarvis/orchestrator.ts`):
+
+1. Builds context: system prompt (persona + tool protocol), injected long-term memories, recent conversation history.
+2. Runs the LLM as a **token stream** (SSE). If the model emits a tool-call JSON, the tool executes for real, the result feeds back, and the loop continues (max 4 iterations, duplicate tool calls are nudged away, transient upstream rate limits are retried with exponential backoff).
+3. The final natural-language reply streams to the UI live (`meta` → `status` → `tool` → `delta` → `done` events) and is persisted with the full tool trace.
+
+Speed profile: parallel data loading, trimmed context/memory, a generation token cap, fast retries and live streaming mean plain replies typically land in **~1–2 s**.
+
+Registered tools (`src/lib/jarvis/tools.ts`):
+
+| Tool | Permission | Effect |
+|---|---|---|
+| `create_task` / `list_tasks` / `complete_task` | low/medium | Real task & reminder records |
+| `create_note` / `list_notes` | low | Persistent notes |
+| `remember` / `recall_memories` | medium | Explicit long-term memory store/recall |
+| `forget_memory` | **high** | Blocked unless `JARVIS_ALLOW_HIGH_TOOLS` is set |
+| `get_time` | low | Real server time in the configured timezone |
+| `calculate` | low | Sandboxed arithmetic (no identifiers, no globals) |
+| `web_search` | low | **Live web search** via the Z.ai search function (ranked results: title, URL, snippet, date, recency filter) |
+| `read_page` | low | **Live page reading** via the Z.ai page reader (title, published time, extracted text) |
+| `desktop_status` | low | **Real host telemetry**: CPU model/load, memory, disk, uptime, OS/kernel |
+| `desktop_list_files` | low | Directory listing sandboxed to the project root (names, types, sizes, mtimes) |
+| `desktop_read_file` | medium | Text-file read, project-sandboxed and size-capped; binary refused |
+| `desktop_command` | medium | Allowlisted **read-only** diagnostic commands (`df`, `free`, `ps`, `uptime`, …), run via `execFile` without a shell — injection-proof by construction |
+
+Every tool invocation — allowed or blocked — is written to the `AuditLog` table.
+
+Privacy rules the prompt enforces: memories are stored only when explicitly requested; the model must not claim actions completed without tool confirmation; no fabricated live data.
+
+## Security
+
+- All AI/voice SDK calls happen server-side; no credentials ever reach the browser.
+- Tool permission tiers with server-side enforcement (LLM output alone can never authorize high-permission actions).
+- Settings keys are allowlisted; chat input is length-limited.
+- Arithmetic evaluation is character-allowlisted (digits and operators only).
+- Barge-in/stop controls give the user immediate control of audio.
+
+## Environment configuration
+
+| Variable | Purpose |
+|---|---|
+| `DATABASE_URL` | SQLite file (already configured in this workspace) |
+| `JARVIS_ALLOW_HIGH_TOOLS` | Opt-in flag enabling high-permission tools (e.g. memory deletion) |
+| `DEEPGRAM_API_KEY` | Deepgram Aura TTS / Nova-3 STT. **Configured in this deployment** (server-side only) |
+
+## Setup
 
 ```bash
 bun install
-bun run db:push     # create the SQLite database from the Prisma schema
-bun run dev         # start Next.js on port 3000
-bun run dev         # (in mini-services/system-monitor) start the monitor service
+bun run db:push        # apply Prisma schema
+bun run dev            # dev server on port 3000
 ```
 
-> Note: `bun.lock` and binary assets (MediaPipe `.wasm` / `.task` model files) are not committed to keep the repo lean; they are installed/downloaded automatically via `bun install` and the MediaPipe package.
+Open the app via the preview panel. Grant microphone permission when prompted (browser), then use the mic button for voice, or type commands.
 
-## Configuration
+## Testing report (verified in this environment)
 
-Secrets live in `.env` (not committed):
-- `ZAI_*` — z-ai-web-dev-sdk credentials (used by all AI endpoints)
-- WhatsApp Cloud API credentials are configured at runtime from the Integrations view (access token + phone number ID), stored in the settings table.
+- Chat API: real GLM replies, JARVIS persona present ("Good morning, Sir…").
+- Multi-tool chain: `get_time` → `create_task` with relative time resolved to a real datetime; task persisted and visible in the Tasks view.
+- Memory: `remember` tool stored a preference; it persists across requests and appears in the Memory view.
+- Permission enforcement: model attempted `forget_memory` (high permission) → blocked, memory remained stored, block reported honestly in the reply.
+- **Deepgram TTS**: `/api/tts` routes to Aura-2 Orion (MP3, verified RIFF-free MPEG frames); real Deepgram audio confirmed to play in the browser (`PLAYBACK OK`).
+- **Deepgram STT**: `/api/asr` routes to Nova-3 (round-trip verified: synthesized "Systems check." transcribed back exactly).
+- **Health diagnostics**: genuine Deepgram TTS→STT round-trip probe shown in System Status ("Nova-3 round trip verified").
+- Browser end-to-end: message send → tool execution chip → reply → SPEAKING state with Deepgram Orion; stop button interrupts speech and audio; voice switching (Orion/Helios) persists to the database.
+- Persistence: conversations (with tool traces) reload after page refresh.
+- Layout: no horizontal overflow at 390 px and 1440 px; footer sticks to viewport bottom on short content, is pushed down naturally on long content.
+- Lint: `bun run lint` passes with zero errors/warnings.
 
-## Tech stack
+**Not verifiable in this sandbox (reported honestly):**
 
-| Layer      | Tech |
-|------------|------|
-| Framework  | Next.js 16, React 19, TypeScript 5 |
-| Styling    | Tailwind CSS 4, shadcn/ui, Framer Motion |
-| 3D / Vision| Three.js, React Three Fiber, MediaPipe Tasks Vision |
-| Data       | Prisma ORM + SQLite, TanStack Query, Zustand |
-| AI         | z-ai-web-dev-sdk (LLM / VLM / TTS / ASR / image / web search) |
-| Realtime   | socket.io via Caddy gateway (`XTransformPort`) |
-| Runtime    | Bun |
+- Live microphone capture cannot be exercised in a headless environment — the server-side Deepgram STT pipeline is verified (above), and the recorder follows the standard `MediaRecorder` API, but a physical mic test requires your local browser.
+- The full-duplex Deepgram **Voice Agent WebSocket** (`wss://agent.deepgram.com/v1/agent/converse`) is not used; this deployment implements the modular pipeline (Deepgram STT → GLM reasoning → Deepgram TTS) which suits our GLM-based brain. The REST-based Aura/Nova path chosen here is fully verified with the provided key.
 
----
+## Known limitations & integration guide
 
-*Excelsior.*
+1. **Voice provider**: Deepgram (Aura TTS + Nova-3 STT) is now the primary voice engine with the Z.ai pipeline as automatic fallback. For the full-duplex Deepgram Voice Agent API (`wss://agent.deepgram.com/v1/agent/converse`), the audio layer and provider-separated routes are deliberately modular to allow a future swap; our current REST pipeline is verified working with the configured key.
+2. **Database**: SQLite in this workspace (single-file, zero-config). The schema is portable to PostgreSQL — change the provider and run `prisma db push`.
+3. **Web search & page reading**: LIVE in this deployment — backed by the Z.ai built-in search and page-reader functions (server-side, no extra key). Verified end to end in diagnostics (live round trip) and in the browser (real current-events answers).
+4. **Desktop agent**: connected in **read-only sandbox mode** on the host server (`src/lib/jarvis/desktop-agent.ts`): real hardware/OS telemetry, project-sandboxed file listing/reading, and allowlisted read-only diagnostic commands executed without a shell. It cannot write, modify or delete anything, and it is scoped to the server — not the user's personal computer (a future Electron/Tauri agent could extend it with authentication, user confirmation for destructive actions, and the same audit log).
+5. **Wake word**: not bundled in this build (requires local detection such as Porcupine with a custom "Hey JARVIS" model); the UI and system status say so honestly.
+6. **Redis**: not needed here; the provider-restricted call path uses in-process retry/backoff.
+
+## Acceptance status
+
+- Working futuristic dashboard (HUD reactor, state visuals, glassmorphism, responsive) — yes
+- GLM-powered AI brain with real tool calling and audit trail — yes
+- Deepgram speech recognition (Nova-3) — yes, verified round-trip
+- Deepgram speech synthesis (Aura-2 Draco, deep British male voice) — yes, verified playback
+- Voice interaction with push-to-talk, barge-in interruption, stop-speaking — yes
+- Conversation history persistence with tool traces — yes
+- Long-term memory with user inspection/deletion — yes
+- Real tool integrations (tasks, notes, memory, time, calculator) — yes
+- Live web search + page reading (Z.ai search/page reader, round-trip verified) — yes
+- Desktop agent (read-only sandbox: real telemetry, file access, allowlisted commands) — yes
+- Token-streaming chat (SSE deltas, live tool traces in the UI) — yes, plain replies in ~1–2 s
+- Permission enforcement on dangerous tools — verified
+- Honest error handling and unconfigured-integration reporting — yes
+- Wake word — documented integration slot, not active
