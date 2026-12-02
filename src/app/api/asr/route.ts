@@ -4,6 +4,29 @@ import { AUTH_DELAYS_VOICE, isTransientAuthError, withZaiAuthRetry } from "@/lib
 import { isRateLimitError, reportSignal } from "@/lib/jarvis/health-signal";
 
 const MAX_AUDIO_BYTES = 20 * 1024 * 1024; // 20MB
+const GROQ_API_KEY = process.env.GROQ_API_KEY;
+const GROQ_STT_MODEL = process.env.GROQ_STT_MODEL || "whisper-large-v3-turbo";
+
+/** Groq Whisper transcription using the server-side key. */
+async function groqListen(audioBuffer: Buffer): Promise<string> {
+  const form = new FormData();
+  form.append("file", new Blob([new Uint8Array(audioBuffer)], { type: "audio/wav" }), "recording.wav");
+  form.append("model", GROQ_STT_MODEL);
+  form.append("language", "en");
+  form.append("response_format", "json");
+
+  const response = await fetch("https://api.groq.com/openai/v1/audio/transcriptions", {
+    method: "POST",
+    headers: { Authorization: `Bearer ${GROQ_API_KEY}` },
+    body: form,
+  });
+  if (!response.ok) {
+    const detail = await response.text().catch(() => "");
+    throw new Error(`Groq STT failed (${response.status}): ${detail.slice(0, 240)}`);
+  }
+  const result = (await response.json()) as { text?: string };
+  return (result.text ?? "").trim();
+}
 
 /**
  * POST /api/asr
@@ -28,6 +51,20 @@ export async function POST(req: NextRequest) {
     }
 
     const wavBuffer = Buffer.from(audio_base64, "base64");
+
+    // -------- Groq Whisper path (configured on the live Netlify site) --------
+    if (GROQ_API_KEY?.trim()) {
+      try {
+        const text = await groqListen(wavBuffer);
+        if (text) {
+          reportSignal("ai", true, "asr");
+          return NextResponse.json({ text, provider: "groq" });
+        }
+        console.warn("[/api/asr] Groq returned an empty transcript; trying the next provider");
+      } catch (error) {
+        console.error("[/api/asr] Groq failed, trying the next ASR provider:", error);
+      }
+    }
 
     // -------- Deepgram Nova-3 path --------
     if (isDeepgramConfigured()) {
