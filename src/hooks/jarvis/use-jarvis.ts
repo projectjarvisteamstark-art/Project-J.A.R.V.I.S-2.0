@@ -196,7 +196,7 @@ async function pumpSpeech(set: SetState, get: GetState) {
         const chunks = await requestTts(batch, voice, speed);
         for (const chunk of chunks) {
           if (speakToken !== token) return; // interrupted
-          await playAudioChunk(chunk, token, 0.9, speed);
+          await playAudioChunk(chunk, token, 0.9, speed, batch);
         }
         // Brief breath between synthesis batches (interruptible, so
         // barge-in stays instant).
@@ -280,7 +280,13 @@ function drainSentences(buffer: string): { sentences: string[]; rest: string } {
   return { sentences, rest };
 }
 
-function playAudioChunk(chunk: AudioChunk, token: number, volume: number, rate: number): Promise<void> {
+function playAudioChunk(
+  chunk: AudioChunk,
+  token: number,
+  volume: number,
+  rate: number,
+  fallbackText: string
+): Promise<void> {
   // Browser-native engine chunk: the text itself is spoken locally. The
   // browser cannot perform Fish Audio markers, so they are stripped first.
   if (chunk.mime === "browser-tts") {
@@ -291,19 +297,31 @@ function playAudioChunk(chunk: AudioChunk, token: number, volume: number, rate: 
     audio.volume = Math.max(0, Math.min(1, volume));
     if (rate >= 0.5 && rate <= 2) audio.playbackRate = rate;
     currentAudio = audio;
-    audio.onended = () => resolve();
-    audio.onerror = () => resolve();
-    void audio.play().catch(() => resolve());
-    // Interruption check: resolve early if a newer speak request took over.
-    const poll = window.setInterval(() => {
+    let settled = false;
+    let poll = 0;
+    const finish = () => {
+      if (settled) return;
+      settled = true;
+      window.clearInterval(poll);
+      resolve();
+    };
+    const fallbackToBrowser = () => {
+      if (settled) return;
+      settled = true;
+      window.clearInterval(poll);
+      audio.pause();
+      // Keep JARVIS audible if a provider returns audio the browser cannot play.
+      void browserSpeak(stripSpeechMarkers(fallbackText), rate, () => speakToken !== token).then(resolve);
+    };
+    audio.onended = finish;
+    audio.onerror = fallbackToBrowser;
+    poll = window.setInterval(() => {
       if (speakToken !== token) {
-        window.clearInterval(poll);
         audio.pause();
-        resolve();
+        finish();
       }
     }, 120);
-    audio.addEventListener("ended", () => window.clearInterval(poll));
-    audio.addEventListener("error", () => window.clearInterval(poll));
+    void audio.play().catch(fallbackToBrowser);
   });
 }
 
@@ -859,8 +877,11 @@ export const useJarvis = create<JarvisState>((set, get) => ({
             set({ micPermission: "denied", status: "idle", statusMessage: "Microphone blocked — allow mic access, then retry" });
             return;
           }
-          if (failed === "network") {
-            set({ status: "idle", statusMessage: "Browser speech engine unreachable — network issue; try typing instead" });
+          if (failed === "network" || failed === "language-not-supported" || failed === "audio-capture") {
+            // Chrome's built-in recognizer depends on a separate online speech
+            // service. If it is unavailable, use our own recorder and server ASR.
+            set({ status: "processing", statusMessage: "Browser speech unavailable — switching to server transcription" });
+            void startRecorderPipeline(set, get);
             return;
           }
           set({ status: "idle", statusMessage: "No speech captured — hold the button and speak again" });
